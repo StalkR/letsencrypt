@@ -18,7 +18,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -132,7 +131,7 @@ func create(ctx context.Context, domain string) error {
 // It returns the signed certificate with chain and the key, both PEM encoded.
 // A temporary account key is created and not saved.
 func obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
-	certKey, err := rsa.GenerateKey(rand.Reader, 4096)
+	certKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return "", "", fmt.Errorf("cert key: %v", err)
 	}
@@ -145,7 +144,7 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 		return "", "", fmt.Errorf("csr: %v", err)
 	}
 
-	accountKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return "", "", fmt.Errorf("account key: %v", err)
 	}
@@ -173,8 +172,12 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 		b = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b})
 		certPEM = append(certPEM, b...)
 	}
-	certKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(certKey)})
+
+	certKeyDER, err := x509.MarshalPKCS8PrivateKey(certKey)
+	if err != nil {
+		return "", "", fmt.Errorf("der: %v", err)
+	}
+	certKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: certKeyDER})
 
 	return string(certPEM), string(certKeyPEM), nil
 }
