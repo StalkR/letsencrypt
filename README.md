@@ -1,6 +1,14 @@
-# Simple Let's Encrypt tool in Go
+# Let's Encrypt
 
-[![Build Status][1]][2]
+[![Build Status][build-img]][build] [![Godoc][godoc-img]][godoc]
+
+[build]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml
+[build-img]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml/badge.svg
+[godoc]: https://godoc.org/github.com/StalkR/letsencrypt
+[godoc-img]: https://godoc.org/github.com/StalkR/letsencrypt?status.png
+
+A simple, minimalistic (no external dependencies) & reviewable (\<300 lines)
+Let's Encrypt tool in Go.
 
 Given:
 
@@ -8,13 +16,60 @@ Given:
 - a directory where to put the http-01 acme challenges for those domains
 - a directory where to save the certificates and keys
 
-It handles everything from creation to update before it expires.
-Call it with cron regularly (e.g. weekly) and you are all set.
+It handles creation or update before certs expire.
+
+Call it with cron regularly (e.g. daily), reload your daemons regularly to pick
+up new certs, and you are all set.
 
 A temporary account key is created as needed and not saved.
 
-Bugs, comments, questions: create a [new issue][3].
+## Cryptography
 
-[1]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml/badge.svg
-[2]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml
-[3]: https://github.com/StalkR/letsencrypt/issues/new
+Both the TLS key and temporary account key are created using P-384.
+
+## Debian package
+
+For convenience you can install the Debian package:
+
+```
+git clone github.com/StalkR/letsencrypt
+cd letsencrypt
+fakeroot debian/rules clean binary
+sudo dpkg -i letsencrypt_*.deb
+```
+
+- configure domains in `/etc/letsencrypt/domains` (one per line)
+- ACME challenges are written in `/var/lib/letsencrypt/acme`
+  - configure your `/.well-known/acme-challenge` to point to it
+- certs and keys are written in `/var/lib/letsencrypt/certs`
+  - configure your daemons to load certs from there
+- it runs daily via `/etc/cron.d/letsencrypt` at midnight with 1h jitter
+  - configure your daemons to reload regularly to pick up new certs automatically
+- it renews certs 30 days before expiration
+- logs available in `/var/log/letsencrypt.log`, rotated every month into `/var/log/letsencrypt.log.1`
+
+### Cross-compilation
+
+Because Go supports cross-compilation easily, you can make debs for other
+architectures, e.g. `arm64`:
+
+```
+dpkg-architecture -a arm64 -c fakeroot debian/rules clean binary
+```
+
+## Manual run
+
+```
+git clone github.com/StalkR/letsencrypt
+cd letsencrypt
+go build .
+./letsencrypt -acme_dir /var/lib/letsencrypt/acme -cert_dir /var/lib/letsencrypt/certs -domains example.com
+```
+
+## License
+
+[Apache License, version 2.0](http://www.apache.org/licenses/LICENSE-2.0).
+
+## Bugs, feature requests, questions
+
+Create a [new issue](https://github.com/StalkR/letsencrypt/issues/new).

@@ -1,0 +1,14 @@
+# ACME challenge directory
+# Configure /.well-known/acme-challenge to point there
+ACME_DIR="/var/lib/letsencrypt/acme"
+
+# Certificates and keys directory
+# Configure daemons to load from there
+CERT_DIR="/var/lib/letsencrypt/certs"
+
+# Add domains to /etc/letsencrypt/domains
+# Pass list as a comma-separated string
+DOMAINS=''
+if [ -r "/etc/letsencrypt/domains" ]; then
+  DOMAINS=$(grep -Ev '^\s*(#|$)' "/etc/letsencrypt/domains" | tr -d ' \t' | paste -sd, -)
+fi

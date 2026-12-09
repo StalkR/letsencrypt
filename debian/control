@@ -1,0 +1,14 @@
+Source: letsencrypt
+Section: net
+Priority: optional
+Maintainer: StalkR <stalkr@stalkr.net>
+Build-Depends:
+  debhelper-compat (= 13),
+  golang-go
+Standards-Version: 4.7.2
+Homepage: https://github.com/StalkR/letsencrypt
+
+Package: letsencrypt
+Architecture: any
+Depends: ${misc:Depends}, bash, cron | cron-daemon, util-linux
+Description: Let's Encrypt TLS certificates creation and renewal.

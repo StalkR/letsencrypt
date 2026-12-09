@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+export GOARCH := $(DEB_HOST_ARCH)
+
+%:
+	dh $@
+
+# don't write in ../ but ./
+override_dh_builddeb:
+	dh_builddeb --destdir=.
+
+# binary stripped at build-time, these create errors cross-arch
+override_dh_dwz:
+override_dh_strip:
+override_dh_makeshlibs:
