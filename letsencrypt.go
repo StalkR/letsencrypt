@@ -35,10 +35,10 @@ import (
 )
 
 var (
-	domains   = flag.String("domains", "", "List of domains to manage.")
-	certDir   = flag.String("cert_dir", "", "Certificates and keys directory.")
-	acmeDir   = flag.String("acme_dir", "", "ACME challenge directory.")
-	directory = flag.String("directory", acme.LetsEncryptURL, "ACME directory URL.")
+	domains = flag.String("domains", "", "List of domains to manage.")
+	certDir = flag.String("cert_dir", "", "Certificates and keys directory.")
+	acmeDir = flag.String("acme_dir", "", "ACME challenge directory.")
+	acmeURL = flag.String("acme_url", acme.LetsEncryptURL, "ACME directory URL.")
 )
 
 const (
@@ -159,7 +159,7 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 	}
 	client := &acme.Client{
 		Key:          accountKey,
-		DirectoryURL: *directory,
+		DirectoryURL: *acmeURL,
 		UserAgent:    userAgent,
 	}
 	if _, err = client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil {
