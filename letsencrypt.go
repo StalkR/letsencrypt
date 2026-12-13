@@ -7,7 +7,7 @@ Given:
 - a directory where to save the certificates and keys
 
 It handles everything from creation to update before it expires.
-Call it with cron regularly (e.g. weekly) and you are all set.
+Call it with cron regularly (e.g. daily) and you are all set.
 
 A temporary account key is created as needed and not saved.
 */

@@ -1,14 +1,14 @@
 # Let's Encrypt
 
-[![Build Status][build-img]][build] [![Godoc][godoc-img]][godoc]
+[![Build Status][build-img]][build] [![Go Reference][godoc-img]][godoc]
 
 [build]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml
 [build-img]: https://github.com/StalkR/letsencrypt/actions/workflows/build.yml/badge.svg
-[godoc]: https://godoc.org/github.com/StalkR/letsencrypt
-[godoc-img]: https://godoc.org/github.com/StalkR/letsencrypt?status.png
+[godoc]: https://pkg.go.dev/github.com/StalkR/letsencrypt
+[godoc-img]: https://pkg.go.dev/badge/github.com/StalkR/letsencrypt.svg
 
-A simple, minimalistic (no external dependencies) & reviewable (\<300 lines)
-Let's Encrypt tool in Go.
+A simple, minimalistic (only `golang.org/x/crypto`, no third-party dependencies)
+& reviewable (<300 lines) Let's Encrypt tool in Go.
 
 Given:
 
@@ -32,7 +32,7 @@ Both the TLS key and temporary account key are created using P-384.
 For convenience you can install the Debian package:
 
 ```
-git clone github.com/StalkR/letsencrypt
+git clone https://github.com/StalkR/letsencrypt
 cd letsencrypt
 fakeroot debian/rules clean binary
 sudo dpkg -i letsencrypt_*.deb
@@ -60,7 +60,7 @@ dpkg-architecture -a arm64 -c fakeroot debian/rules clean binary
 ## Manual run
 
 ```
-git clone github.com/StalkR/letsencrypt
+git clone https://github.com/StalkR/letsencrypt
 cd letsencrypt
 go build .
 ./letsencrypt -acme_dir /var/lib/letsencrypt/acme -cert_dir /var/lib/letsencrypt/certs -domains example.com
