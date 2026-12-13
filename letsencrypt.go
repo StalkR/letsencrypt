@@ -14,6 +14,7 @@ A temporary account key is created as needed and not saved.
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -21,9 +22,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
@@ -34,13 +35,17 @@ import (
 )
 
 var (
-	domains = flag.String("domains", "", "List of domains to manage.")
-	certDir = flag.String("cert_dir", "", "Certificates and keys directory.")
-	acmeDir = flag.String("acme_dir", "", "ACME challenge directory.")
+	domains   = flag.String("domains", "", "List of domains to manage.")
+	certDir   = flag.String("cert_dir", "", "Certificates and keys directory.")
+	acmeDir   = flag.String("acme_dir", "", "ACME challenge directory.")
+	directory = flag.String("directory", acme.LetsEncryptURL, "ACME directory URL.")
 )
 
-// updateBefore is the delay to update certificates before expiration.
-const updateBefore = 30 * 24 * time.Hour // 30 days
+const (
+	// updateBefore is the delay to update certificates before expiration.
+	updateBefore = 30 * 24 * time.Hour // 30 days
+	userAgent    = "github.com/StalkR/letsencrypt"
+)
 
 func main() {
 	flag.Parse()
@@ -60,13 +65,13 @@ func main() {
 // manage creates and updates certificates for a domain as needed.
 func manage(ctx context.Context, domain string) error {
 	certFile := filepath.Join(*certDir, domain+".crt")
-	certPEM, err := ioutil.ReadFile(certFile)
+	certPEM, err := os.ReadFile(certFile)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			log.Printf("[+] %v: no cert, creating", domain)
 			return create(ctx, domain)
 		}
-		return fmt.Errorf("could not read cert for %v: %v", domain, err)
+		return fmt.Errorf("could not read cert for %v: %w", domain, err)
 	}
 	certs, err := parseCertificates(certPEM)
 	if err != nil {
@@ -92,20 +97,24 @@ func manage(ctx context.Context, domain string) error {
 // parseCertificates parses PEM certificates.
 func parseCertificates(certPEM []byte) ([]*x509.Certificate, error) {
 	var certificates []*x509.Certificate
-	for {
+	certPEM = bytes.TrimSpace(certPEM)
+	for len(certPEM) > 0 {
 		block, rest := pem.Decode(certPEM)
 		if block == nil {
 			return nil, fmt.Errorf("failed to parse certificate PEM")
 		}
+		if block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("unexpected PEM block type %q", block.Type)
+		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse certificate: %v", err)
+			return nil, fmt.Errorf("failed to parse certificate: %w", err)
 		}
 		certificates = append(certificates, cert)
-		if len(rest) == 0 {
-			break
-		}
-		certPEM = rest
+		certPEM = bytes.TrimSpace(rest)
+	}
+	if len(certificates) == 0 {
+		return nil, fmt.Errorf("no certificates found in PEM")
 	}
 	return certificates, nil
 }
@@ -114,14 +123,14 @@ func parseCertificates(certPEM []byte) ([]*x509.Certificate, error) {
 func create(ctx context.Context, domain string) error {
 	cert, key, err := obtainCert(ctx, domain)
 	if err != nil {
-		return fmt.Errorf("obtain cert for %v: %v", domain, err)
+		return fmt.Errorf("obtain cert for %v: %w", domain, err)
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
-	if err := ioutil.WriteFile(certFile, []byte(cert), 0644); err != nil {
+	if err := os.WriteFile(certFile, []byte(cert), 0644); err != nil {
 		return err
 	}
 	keyFile := filepath.Join(*certDir, domain+".key")
-	if err := ioutil.WriteFile(keyFile, []byte(key), 0640); err != nil {
+	if err := os.WriteFile(keyFile, []byte(key), 0640); err != nil {
 		return err
 	}
 	return nil
@@ -133,7 +142,7 @@ func create(ctx context.Context, domain string) error {
 func obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
 	certKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
-		return "", "", fmt.Errorf("cert key: %v", err)
+		return "", "", fmt.Errorf("cert key: %w", err)
 	}
 
 	req := &x509.CertificateRequest{
@@ -141,19 +150,20 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, req, certKey)
 	if err != nil {
-		return "", "", fmt.Errorf("csr: %v", err)
+		return "", "", fmt.Errorf("csr: %w", err)
 	}
 
 	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
-		return "", "", fmt.Errorf("account key: %v", err)
+		return "", "", fmt.Errorf("account key: %w", err)
 	}
 	client := &acme.Client{
 		Key:          accountKey,
-		DirectoryURL: acme.LetsEncryptURL,
+		DirectoryURL: *directory,
+		UserAgent:    userAgent,
 	}
 	if _, err = client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil {
-		return "", "", fmt.Errorf("register: %v", err)
+		return "", "", fmt.Errorf("register: %w", err)
 	}
 
 	order, err := authorize(ctx, client, domain)
@@ -162,9 +172,9 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 	}
 
 	const bundle = true
-	certDER, _, err := client.CreateOrderCert(ctx, order.FinalizeURL, csr, bundle)
+	certDER, _, err := client.CreateCertFromOrder(ctx, order, csr, bundle)
 	if err != nil {
-		return "", "", fmt.Errorf("create order cert: %v", err)
+		return "", "", fmt.Errorf("create cert from order: %w", err)
 	}
 
 	var certPEM []byte
@@ -172,10 +182,13 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 		b = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b})
 		certPEM = append(certPEM, b...)
 	}
+	if _, err := parseCertificates(certPEM); err != nil {
+		return "", "", fmt.Errorf("validate cert chain: %w", err)
+	}
 
 	certKeyDER, err := x509.MarshalPKCS8PrivateKey(certKey)
 	if err != nil {
-		return "", "", fmt.Errorf("der: %v", err)
+		return "", "", fmt.Errorf("der: %w", err)
 	}
 	certKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: certKeyDER})
 
@@ -187,7 +200,7 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.Order, error) {
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain))
 	if err != nil {
-		return nil, fmt.Errorf("authorize order: %v", err)
+		return nil, fmt.Errorf("authorize order: %w", err)
 	}
 	if order.Status == acme.StatusReady {
 		return order, nil
@@ -199,7 +212,7 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 	for _, authzURL := range order.AuthzURLs {
 		authorization, err := client.GetAuthorization(ctx, authzURL)
 		if err != nil {
-			return nil, fmt.Errorf("get authorization: %v", err)
+			return nil, fmt.Errorf("get authorization: %w", err)
 		}
 		if authorization.Status != acme.StatusPending {
 			continue
@@ -218,26 +231,26 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 
 		response, err := client.HTTP01ChallengeResponse(challenge.Token)
 		if err != nil {
-			return nil, fmt.Errorf("challenge response: %v", err)
+			return nil, fmt.Errorf("challenge response: %w", err)
 		}
 
 		challengeFile := filepath.Join(*acmeDir, challenge.Token)
-		if err := ioutil.WriteFile(challengeFile, []byte(response), 0644); err != nil {
-			return nil, fmt.Errorf("could not write challenge: %v", err)
+		if err := os.WriteFile(challengeFile, []byte(response), 0644); err != nil {
+			return nil, fmt.Errorf("could not write challenge: %w", err)
 		}
 		defer os.Remove(challengeFile)
 
 		if _, err := client.Accept(ctx, challenge); err != nil {
-			return nil, fmt.Errorf("accept challenge: %v", err)
+			return nil, fmt.Errorf("accept challenge: %w", err)
 		}
 		if _, err = client.WaitAuthorization(ctx, authorization.URI); err != nil {
-			return nil, fmt.Errorf("authorization: %v", err)
+			return nil, fmt.Errorf("authorization: %w", err)
 		}
 	}
 
 	order, err = client.WaitOrder(ctx, order.URI)
 	if err != nil {
-		return nil, fmt.Errorf("wait order: %v", err)
+		return nil, fmt.Errorf("wait order: %w", err)
 	}
 	return order, nil
 }
