@@ -27,6 +27,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
@@ -82,17 +83,12 @@ func main() {
 // parseDomains splits a comma-separated list into normalized, deduplicated, sorted domains.
 func parseDomains(raw string) []string {
 	seen := make(map[string]bool)
-	var result []string
 	for _, d := range strings.Split(raw, ",") {
-		d = strings.ToLower(strings.TrimSpace(d))
-		if d == "" || seen[d] {
-			continue
+		if d = strings.ToLower(strings.TrimSpace(d)); d != "" {
+			seen[d] = true
 		}
-		seen[d] = true
-		result = append(result, d)
 	}
-	slices.Sort(result)
-	return result
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // acmeSession lazily initializes and reuses a single ACME client per run.
