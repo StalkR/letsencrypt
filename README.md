@@ -14,7 +14,7 @@ Given:
 
 - a list of domains
 - a directory where to put the http-01 acme challenges for those domains
-- a directory where to save the certificates and keys
+- a directory where to save the certificates (as bundles) and keys
 
 It handles creation or update before certs expire.
 
