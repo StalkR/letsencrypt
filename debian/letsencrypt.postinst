@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+	if ! getent passwd _letsencrypt >/dev/null 2>&1; then
+		adduser --system --group --quiet --no-create-home --home /var/lib/letsencrypt _letsencrypt
+	fi
+	for dir in /var/lib/letsencrypt /var/lib/letsencrypt/acme /var/lib/letsencrypt/certs /var/log/letsencrypt; do
+		if ! dpkg-statoverride --list "$dir" >/dev/null 2>&1; then
+			chown _letsencrypt:_letsencrypt "$dir"
+		fi
+	done
+	# Migrate any files created by earlier root-owned versions while preserving custom groups.
+	if [ -d /var/lib/letsencrypt ]; then
+		find /var/lib/letsencrypt -type f -user root -group root -exec chown _letsencrypt:_letsencrypt {} +
+		find /var/lib/letsencrypt -type f -user root -exec chown _letsencrypt {} +
+	fi
+fi
+
+#DEBHELPER#
