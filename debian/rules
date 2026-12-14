@@ -15,6 +15,9 @@ else
   export GOARCH := $(DEB_HOST_ARCH)
 endif
 
+# keep Go module cache writable so dh_clean can remove debian/.debhelper
+export GOFLAGS := $(strip $(GOFLAGS) -modcacherw)
+
 %:
 	dh $@
 
