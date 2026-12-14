@@ -60,6 +60,14 @@ dpkg-architecture -a arm64 -c fakeroot debian/rules clean binary
 
 ## Manual run
 
+Install with Go:
+
+```
+go install github.com/StalkR/letsencrypt@latest
+```
+
+Or build from source:
+
 ```
 git clone https://github.com/StalkR/letsencrypt
 cd letsencrypt
@@ -67,9 +75,17 @@ go build .
 ./letsencrypt -acme_dir /var/lib/letsencrypt/acme -cert_dir /var/lib/letsencrypt/certs -domains example.com
 ```
 
+Flags:
+
+- `-domains`: comma-separated list of domains to manage (required)
+- `-cert_dir`: directory for certificates, keys, and `account.key` (required)
+- `-acme_dir`: directory for HTTP-01 challenge files (required)
+- `-acme_url`: ACME directory URL (defaults to Let's Encrypt production; for testing use `https://acme-staging-v02.api.letsencrypt.org/directory`)
+- `-profile`: optional ACME certificate profile (e.g. `tlsserver`, `shortlived`)
+
 ## License
 
-[Apache License, version 2.0](http://www.apache.org/licenses/LICENSE-2.0).
+[Apache License, version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## Bugs, feature requests, questions
 

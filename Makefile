@@ -4,7 +4,7 @@ GOARCH ?= $(shell go env GOARCH)
 .PHONY: all install clean
 
 all:
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -ldflags="-s -w"
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags="-s -w"
 
 install:
 	mkdir -p $(DESTDIR)/usr/bin
