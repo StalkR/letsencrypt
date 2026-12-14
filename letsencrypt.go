@@ -43,9 +43,8 @@ var (
 )
 
 const (
-	httpTimeout   = 30 * time.Second
-	domainTimeout = 5 * time.Minute
-	userAgent     = "github.com/StalkR/letsencrypt"
+	httpTimeout = 30 * time.Second
+	userAgent   = "github.com/StalkR/letsencrypt"
 )
 
 func main() {
@@ -59,10 +58,7 @@ func main() {
 
 	failed := false
 	for _, domain := range strings.Split(*domains, ",") {
-		domainCtx, cancel := context.WithTimeout(ctx, domainTimeout)
-		err := session.manage(domainCtx, domain)
-		cancel()
-		if err != nil {
+		if err := session.manage(ctx, domain); err != nil {
 			log.Print(err)
 			failed = true
 		}
