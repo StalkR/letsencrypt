@@ -151,7 +151,7 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	if cert == nil {
 		return fmt.Errorf("cert for %v not found in chain", domain)
 	}
-	if !needsRenewal(cert, time.Now()) {
+	if !needsRenewal(cert) {
 		log.Printf("[*] %v: expires %v, nothing to do", domain, cert.NotAfter)
 		return nil
 	}
@@ -169,15 +169,15 @@ func findCert(certs []*x509.Certificate, domain string) *x509.Certificate {
 	return nil
 }
 
-// needsRenewal reports whether cert should be renewed at now.
+// needsRenewal reports whether cert should be renewed.
 // Certificates are renewed when at most 1/3 of their lifetime remains
 // (e.g. 30 days for 90-day certs, ~21 days for 64-day, 15 days for 45-day).
-func needsRenewal(cert *x509.Certificate, now time.Time) bool {
+func needsRenewal(cert *x509.Certificate) bool {
 	lifetime := cert.NotAfter.Sub(cert.NotBefore)
 	if lifetime <= 0 {
 		return true
 	}
-	return cert.NotAfter.Sub(now) <= lifetime/3
+	return time.Until(cert.NotAfter) <= lifetime/3
 }
 
 // parseCertificates parses PEM certificates.

@@ -135,7 +135,7 @@ func TestFindCert(t *testing.T) {
 }
 
 func TestNeedsRenewal(t *testing.T) {
-	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	now := time.Now()
 	day := 24 * time.Hour
 
 	tests := []struct {
@@ -158,11 +158,12 @@ func TestNeedsRenewal(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			notBefore := now.Add(-tc.elapsed)
 			cert := &x509.Certificate{
-				NotBefore: base,
-				NotAfter:  base.Add(tc.lifetime),
+				NotBefore: notBefore,
+				NotAfter:  notBefore.Add(tc.lifetime),
 			}
-			if got := needsRenewal(cert, base.Add(tc.elapsed)); got != tc.wantRenew {
+			if got := needsRenewal(cert); got != tc.wantRenew {
 				t.Errorf("needsRenewal() = %v, want %v", got, tc.wantRenew)
 			}
 		})
