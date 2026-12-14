@@ -8,24 +8,25 @@
 [godoc-img]: https://pkg.go.dev/badge/github.com/StalkR/letsencrypt.svg
 
 A simple, minimalistic (only `golang.org/x/crypto`, no third-party dependencies)
-& reviewable (<300 lines) Let's Encrypt tool in Go.
+& reviewable Let's Encrypt tool in Go.
 
 Given:
 
 - a list of domains
 - a directory where to put the http-01 acme challenges for those domains
-- a directory where to save the certificates and keys
+- a directory where to save the certificates (as bundles) and keys
 
 It handles creation or update before certs expire.
 
 Call it with cron regularly (e.g. daily), reload your daemons regularly to pick
 up new certs, and you are all set.
 
-A temporary account key is created as needed and not saved.
+An account key is stored as `account.key` in the certificates directory
+(created automatically if it doesn't exist).
 
 ## Cryptography
 
-Both the TLS key and temporary account key are created using P-384.
+Both the TLS key and account key are created using P-384.
 
 ## Debian package
 
@@ -45,7 +46,7 @@ sudo dpkg -i letsencrypt_*.deb
   - configure your daemons to load certs from there
 - it runs daily via `/etc/cron.d/letsencrypt` at midnight with 1h jitter
   - configure your daemons to reload regularly to pick up new certs automatically
-- it renews certs 30 days before expiration
+- it renews certs when at most 1/3 of their lifetime remains (e.g. 30 days for 90-day certs)
 - logs available in `/var/log/letsencrypt.log`, rotated every month into `/var/log/letsencrypt.log.1`
 
 ### Cross-compilation
