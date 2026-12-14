@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -199,5 +200,82 @@ func TestLoadOrCreateAccountKey(t *testing.T) {
 	}
 	if _, err := loadOrCreateAccountKey(badPath); err == nil {
 		t.Fatalf("expected error on invalid PEM key")
+	}
+}
+
+func TestWriteFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "example.com.key")
+
+	if err := writeFile(path, []byte("first"), 0640); err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0640 {
+		t.Errorf("mode = %04o, want 0640", perm)
+	}
+	if err := writeFile(path, []byte("second"), 0600); err != nil {
+		t.Fatalf("overwrite: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(got) != "second" {
+		t.Errorf("content = %q, want %q", got, "second")
+	}
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat after overwrite: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Errorf("mode after overwrite = %04o, want 0600", perm)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("expected 1 file in dir, got %d", len(entries))
+	}
+}
+
+func TestManageKeyAndDomainChecks(t *testing.T) {
+	dir := t.TempDir()
+	origCertDir, origACMEURL := *certDir, *acmeURL
+	*certDir = dir
+	*acmeURL = "http://127.0.0.1:1/directory"
+	t.Cleanup(func() {
+		*certDir = origCertDir
+		*acmeURL = origACMEURL
+	})
+
+	session := &acmeSession{}
+
+	if err := session.manage(context.Background(), "../bad"); err == nil {
+		t.Fatalf("expected error for invalid domain")
+	}
+
+	now := time.Now().Truncate(time.Second)
+	certPEM := makeTestCertPEM(t, "example.com", []string{"example.com"}, false, now, now.Add(90*24*time.Hour))
+	if err := os.WriteFile(filepath.Join(dir, "example.com.crt"), certPEM, 0644); err != nil {
+		t.Fatalf("write cert: %v", err)
+	}
+	// Missing .key should trigger creation (which fails cleanly against closed local port).
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := session.manage(ctx, "example.com"); err == nil {
+		t.Fatalf("expected renewal attempt when .key is missing")
+	}
+
+	// With both valid .crt and .key present, manage should be a no-op.
+	if err := os.WriteFile(filepath.Join(dir, "example.com.key"), []byte("dummy"), 0640); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	if err := session.manage(context.Background(), "example.com"); err != nil {
+		t.Fatalf("expected no-op when cert and key exist, got: %v", err)
 	}
 }

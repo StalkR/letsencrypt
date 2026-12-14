@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -58,6 +59,10 @@ func main() {
 
 	failed := false
 	for _, domain := range strings.Split(*domains, ",") {
+		domain = strings.TrimSpace(domain)
+		if domain == "" {
+			continue
+		}
 		if err := session.manage(ctx, domain); err != nil {
 			log.Print(err)
 			failed = true
@@ -125,15 +130,21 @@ func loadOrCreateAccountKey(path string) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("marshal account key: %w", err)
 	}
 	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := os.WriteFile(path, keyPEM, 0600); err != nil {
+	if err := writeFile(path, keyPEM, 0600); err != nil {
 		return nil, fmt.Errorf("write account key: %w", err)
 	}
 	log.Printf("[+] created account key %v", path)
 	return accountKey, nil
 }
 
+// domainRE sanity-checks domain names (1-253 chars, safe for file paths).
+var domainRE = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9.]{0,252}$`)
+
 // manage creates and updates certificates for a domain as needed.
 func (s *acmeSession) manage(ctx context.Context, domain string) error {
+	if !domainRE.MatchString(domain) {
+		return fmt.Errorf("invalid domain %q", domain)
+	}
 	certFile := filepath.Join(*certDir, domain+".crt")
 	certPEM, err := os.ReadFile(certFile)
 	if err != nil {
@@ -151,12 +162,34 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	if cert == nil {
 		return fmt.Errorf("cert for %v not found in chain", domain)
 	}
+	keyFile := filepath.Join(*certDir, domain+".key")
+	if _, err := os.Stat(keyFile); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Printf("[+] %v: no key, creating", domain)
+			return s.create(ctx, domain)
+		}
+		return fmt.Errorf("could not stat key for %v: %w", domain, err)
+	}
 	if !needsRenewal(cert) {
 		log.Printf("[*] %v: expires %v, nothing to do", domain, cert.NotAfter)
 		return nil
 	}
 	log.Printf("[+] %v: expires %v, updating", domain, cert.NotAfter)
 	return s.create(ctx, domain)
+}
+
+// writeFile writes data to path via a temporary file and rename.
+func writeFile(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // findCert returns the leaf certificate in certs matching domain.
@@ -211,12 +244,12 @@ func (s *acmeSession) create(ctx context.Context, domain string) error {
 	if err != nil {
 		return fmt.Errorf("obtain cert for %v: %w", domain, err)
 	}
-	certFile := filepath.Join(*certDir, domain+".crt")
-	if err := os.WriteFile(certFile, []byte(cert), 0644); err != nil {
+	keyFile := filepath.Join(*certDir, domain+".key")
+	if err := writeFile(keyFile, []byte(key), 0640); err != nil {
 		return err
 	}
-	keyFile := filepath.Join(*certDir, domain+".key")
-	if err := os.WriteFile(keyFile, []byte(key), 0640); err != nil {
+	certFile := filepath.Join(*certDir, domain+".crt")
+	if err := writeFile(certFile, []byte(cert), 0644); err != nil {
 		return err
 	}
 	return nil
@@ -273,6 +306,9 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 	return string(certPEM), string(certKeyPEM), nil
 }
 
+// tokenRE matches RFC 8555 §8.3 base64url challenge tokens.
+var tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // authorize the client to issue certificates for this domain using the http-01 challenge.
 func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.Order, error) {
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain))
@@ -305,23 +341,31 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 		if challenge == nil {
 			return nil, fmt.Errorf("no http-01 challenge offered")
 		}
+		if !tokenRE.MatchString(challenge.Token) {
+			return nil, fmt.Errorf("invalid challenge token %q", challenge.Token)
+		}
 
 		response, err := client.HTTP01ChallengeResponse(challenge.Token)
 		if err != nil {
 			return nil, fmt.Errorf("challenge response: %w", err)
 		}
 
-		challengeFile := filepath.Join(*acmeDir, challenge.Token)
-		if err := os.WriteFile(challengeFile, []byte(response), 0644); err != nil {
-			return nil, fmt.Errorf("could not write challenge: %w", err)
-		}
-		defer os.Remove(challengeFile)
+		if err := func() error {
+			challengeFile := filepath.Join(*acmeDir, challenge.Token)
+			if err := writeFile(challengeFile, []byte(response), 0644); err != nil {
+				return fmt.Errorf("could not write challenge: %w", err)
+			}
+			defer os.Remove(challengeFile)
 
-		if _, err := client.Accept(ctx, challenge); err != nil {
-			return nil, fmt.Errorf("accept challenge: %w", err)
-		}
-		if _, err = client.WaitAuthorization(ctx, authorization.URI); err != nil {
-			return nil, fmt.Errorf("authorization: %w", err)
+			if _, err := client.Accept(ctx, challenge); err != nil {
+				return fmt.Errorf("accept challenge: %w", err)
+			}
+			if _, err = client.WaitAuthorization(ctx, authorization.URI); err != nil {
+				return fmt.Errorf("authorization: %w", err)
+			}
+			return nil
+		}(); err != nil {
+			return nil, err
 		}
 	}
 
