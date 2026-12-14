@@ -10,5 +10,5 @@ CERT_DIR="/var/lib/letsencrypt/certs"
 # Pass list as a comma-separated string
 DOMAINS=''
 if [ -r "/etc/letsencrypt/domains" ]; then
-  DOMAINS=$(grep -Ev '^\s*(#|$)' "/etc/letsencrypt/domains" | tr -d ' \t' | paste -sd, -)
+  DOMAINS=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "/etc/letsencrypt/domains" | paste -sd, -)
 fi

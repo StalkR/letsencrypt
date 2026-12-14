@@ -1,7 +1,19 @@
 #!/usr/bin/make -f
 
 include /usr/share/dpkg/architecture.mk
-export GOARCH := $(DEB_HOST_ARCH)
+ifeq ($(DEB_HOST_ARCH),i386)
+  export GOARCH := 386
+else ifeq ($(DEB_HOST_ARCH),armhf)
+  export GOARCH := arm
+  export GOARM := 7
+else ifeq ($(DEB_HOST_ARCH),armel)
+  export GOARCH := arm
+  export GOARM := 5
+else ifeq ($(DEB_HOST_ARCH),ppc64el)
+  export GOARCH := ppc64le
+else
+  export GOARCH := $(DEB_HOST_ARCH)
+endif
 
 %:
 	dh $@
