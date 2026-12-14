@@ -244,13 +244,17 @@ func TestWriteFileAtomic(t *testing.T) {
 }
 
 func TestValidDomain(t *testing.T) {
-	valid := []string{"example.com", "sub-1.example.co.uk", "xn--bcher-kva.example"}
+	valid := []string{"example.com", "a.b", "sub-1.example.co.uk", "xn--bcher-kva.example"}
 	for _, d := range valid {
 		if !validDomain(d) {
 			t.Errorf("validDomain(%q) = false, want true", d)
 		}
 	}
-	invalid := []string{"", ".", "..", "../etc/passwd", "a/b", `a\b`, "a..b", ".example.com", "example.com.", "foo bar"}
+	invalid := []string{
+		"", ".", "..", "localhost", "../etc/passwd", "a/b", `a\b`, "a..b",
+		".example.com", "example.com.", "-bad.com", "bad-.com", "foo bar",
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com", // 64-char label
+	}
 	for _, d := range invalid {
 		if validDomain(d) {
 			t.Errorf("validDomain(%q) = true, want false", d)
@@ -261,14 +265,14 @@ func TestValidDomain(t *testing.T) {
 func TestValidToken(t *testing.T) {
 	valid := []string{"abc123", "A-Z_09-token"}
 	for _, tok := range valid {
-		if !validToken(tok) {
-			t.Errorf("validToken(%q) = false, want true", tok)
+		if !tokenRE.MatchString(tok) {
+			t.Errorf("tokenRE.MatchString(%q) = false, want true", tok)
 		}
 	}
 	invalid := []string{"", "..", "../escape", "a/b", `a\b`, "has.dot", "has space"}
 	for _, tok := range invalid {
-		if validToken(tok) {
-			t.Errorf("validToken(%q) = true, want false", tok)
+		if tokenRE.MatchString(tok) {
+			t.Errorf("tokenRE.MatchString(%q) = true, want false", tok)
 		}
 	}
 }

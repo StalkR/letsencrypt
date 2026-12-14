@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -40,6 +41,11 @@ var (
 	certDir = flag.String("cert_dir", "", "Certificates and keys directory.")
 	acmeDir = flag.String("acme_dir", "", "ACME challenge directory.")
 	acmeURL = flag.String("acme_url", acme.LetsEncryptURL, "ACME directory URL.")
+
+	// domainRE matches RFC 1035/1123 domain names (labels of 1-63 chars).
+	domainRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
+	// tokenRE matches RFC 8555 §8.3 base64url challenge tokens.
+	tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
 const (
@@ -174,39 +180,9 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	return s.create(ctx, domain)
 }
 
-// validDomain reports whether domain is a safe ASCII/Punycode hostname for file paths.
+// validDomain reports whether domain is a valid RFC 1035/1123 domain name.
 func validDomain(domain string) bool {
-	if len(domain) == 0 || len(domain) > 253 {
-		return false
-	}
-	if strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") {
-		return false
-	}
-	for i := 0; i < len(domain); i++ {
-		c := domain[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		if !isAlpha && !isDigit && c != '-' && c != '.' {
-			return false
-		}
-	}
-	return true
-}
-
-// validToken reports whether token contains only RFC 8555 base64url characters.
-func validToken(token string) bool {
-	if len(token) == 0 {
-		return false
-	}
-	for i := 0; i < len(token); i++ {
-		c := token[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		if !isAlpha && !isDigit && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
+	return len(domain) <= 253 && domainRE.MatchString(domain)
 }
 
 // writeFileAtomic writes data to path atomically via a temporary file in the same directory.
@@ -381,7 +357,7 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 		if challenge == nil {
 			return nil, fmt.Errorf("no http-01 challenge offered")
 		}
-		if !validToken(challenge.Token) {
+		if !tokenRE.MatchString(challenge.Token) {
 			return nil, fmt.Errorf("invalid challenge token %q", challenge.Token)
 		}
 
