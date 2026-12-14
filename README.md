@@ -44,10 +44,10 @@ sudo dpkg -i letsencrypt_*.deb
   - configure your `/.well-known/acme-challenge` to point to it
 - certs and keys are written in `/var/lib/letsencrypt/certs`
   - configure your daemons to load certs from there
-- it runs daily via `/etc/cron.d/letsencrypt` at midnight with 1h jitter
+- it runs daily at midnight with 1h jitter via `letsencrypt.timer` on systemd (or `/etc/cron.d/letsencrypt` on non-systemd/sysvinit systems)
   - configure your daemons to reload regularly to pick up new certs automatically
 - it renews certs when at most 1/3 of their lifetime remains (e.g. 30 days for 90-day certs)
-- logs available in `/var/log/letsencrypt/letsencrypt.log`, rotated every month into `/var/log/letsencrypt/letsencrypt.log.1`
+- logs available via `journalctl -u letsencrypt` on systemd, or `/var/log/letsencrypt/letsencrypt.log` (rotated monthly into `.log.1`) with cron
 
 ### Cross-compilation
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=Let's Encrypt TLS certificate renewal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=_letsencrypt
+Group=_letsencrypt
+ExecStart=/bin/bash -c 'if [ -r /etc/default/letsencrypt ]; then . /etc/default/letsencrypt; [ -n "$$DOMAINS" ] || exit 0; exec /usr/bin/flock -n /var/lib/letsencrypt/letsencrypt.lock /usr/bin/letsencrypt -acme_dir "$$ACME_DIR" -cert_dir "$$CERT_DIR" -domains "$$DOMAINS" $${ACME_URL:+-acme_url "$$ACME_URL"} $$EXTRA_ARGS; fi'
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/letsencrypt
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
