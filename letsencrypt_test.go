@@ -188,9 +188,7 @@ func TestLoadOrCreateAccountKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload account key: %v", err)
 	}
-	ec1, ok1 := k1.(*ecdsa.PrivateKey)
-	ec2, ok2 := k2.(*ecdsa.PrivateKey)
-	if !ok1 || !ok2 || !ec1.Equal(ec2) {
+	if !k1.Equal(k2) {
 		t.Fatalf("reloaded account key does not match created key")
 	}
 

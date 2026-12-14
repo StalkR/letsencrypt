@@ -16,7 +16,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -100,27 +99,22 @@ func (s *acmeSession) getClient(ctx context.Context) (*acme.Client, error) {
 
 // loadOrCreateAccountKey loads the ACME account key from path, or creates and
 // saves a new P-384 key there if it does not exist.
-func loadOrCreateAccountKey(path string) (crypto.Signer, error) {
+func loadOrCreateAccountKey(path string) (*ecdsa.PrivateKey, error) {
 	keyPEM, err := os.ReadFile(path)
 	if err == nil {
 		block, _ := pem.Decode(keyPEM)
 		if block == nil {
 			return nil, fmt.Errorf("failed to parse account key PEM")
 		}
-		if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-			signer, ok := key.(crypto.Signer)
-			if !ok {
-				return nil, fmt.Errorf("account key is not a signer")
-			}
-			return signer, nil
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("parse account key: %w", err)
 		}
-		if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-			return key, nil
+		ecKey, ok := key.(*ecdsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("account key is not ECDSA")
 		}
-		if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-			return key, nil
-		}
-		return nil, fmt.Errorf("failed to parse account key")
+		return ecKey, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read account key: %w", err)
