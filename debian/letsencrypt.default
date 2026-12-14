@@ -10,8 +10,8 @@ CERT_DIR="/var/lib/letsencrypt/certs"
 # For testing: https://acme-staging-v02.api.letsencrypt.org/directory
 #ACME_URL=""
 
-# Optional extra flags passed to letsencrypt (e.g. -profile tlsserver)
-#EXTRA_ARGS=""
+# Optional ACME certificate profile (e.g. tlsserver, shortlived)
+#PROFILE=""
 
 # Add domains to /etc/letsencrypt/domains
 # Pass list as a comma-separated string
