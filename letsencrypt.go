@@ -41,11 +41,6 @@ var (
 	certDir = flag.String("cert_dir", "", "Certificates and keys directory.")
 	acmeDir = flag.String("acme_dir", "", "ACME challenge directory.")
 	acmeURL = flag.String("acme_url", acme.LetsEncryptURL, "ACME directory URL.")
-
-	// domainRE matches RFC 1035/1123 domain names (labels of 1-63 chars).
-	domainRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
-	// tokenRE matches RFC 8555 §8.3 base64url challenge tokens.
-	tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
 const (
@@ -135,16 +130,19 @@ func loadOrCreateAccountKey(path string) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("marshal account key: %w", err)
 	}
 	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := writeFileAtomic(path, keyPEM, 0600); err != nil {
+	if err := writeFile(path, keyPEM, 0600); err != nil {
 		return nil, fmt.Errorf("write account key: %w", err)
 	}
 	log.Printf("[+] created account key %v", path)
 	return accountKey, nil
 }
 
+// domainRE matches RFC 1035/1123 domain names (labels of 1-63 chars).
+var domainRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
+
 // manage creates and updates certificates for a domain as needed.
 func (s *acmeSession) manage(ctx context.Context, domain string) error {
-	if !validDomain(domain) {
+	if len(domain) > 253 || !domainRE.MatchString(domain) {
 		return fmt.Errorf("invalid domain %q", domain)
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
@@ -180,35 +178,18 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	return s.create(ctx, domain)
 }
 
-// validDomain reports whether domain is a valid RFC 1035/1123 domain name.
-func validDomain(domain string) bool {
-	return len(domain) <= 253 && domainRE.MatchString(domain)
-}
-
-// writeFileAtomic writes data to path atomically via a temporary file in the same directory.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
+// writeFile writes data to path via a temporary file and rename.
+func writeFile(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	tmpName := f.Name()
-	defer os.Remove(tmpName)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	if err := f.Chmod(perm); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return nil
 }
 
 // findCert returns the leaf certificate in certs matching domain.
@@ -264,11 +245,11 @@ func (s *acmeSession) create(ctx context.Context, domain string) error {
 		return fmt.Errorf("obtain cert for %v: %w", domain, err)
 	}
 	keyFile := filepath.Join(*certDir, domain+".key")
-	if err := writeFileAtomic(keyFile, []byte(key), 0640); err != nil {
+	if err := writeFile(keyFile, []byte(key), 0640); err != nil {
 		return err
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
-	if err := writeFileAtomic(certFile, []byte(cert), 0644); err != nil {
+	if err := writeFile(certFile, []byte(cert), 0644); err != nil {
 		return err
 	}
 	return nil
@@ -325,6 +306,9 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 	return string(certPEM), string(certKeyPEM), nil
 }
 
+// tokenRE matches RFC 8555 §8.3 base64url challenge tokens.
+var tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // authorize the client to issue certificates for this domain using the http-01 challenge.
 func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.Order, error) {
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain))
@@ -368,7 +352,7 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 
 		if err := func() error {
 			challengeFile := filepath.Join(*acmeDir, challenge.Token)
-			if err := writeFileAtomic(challengeFile, []byte(response), 0644); err != nil {
+			if err := writeFile(challengeFile, []byte(response), 0644); err != nil {
 				return fmt.Errorf("could not write challenge: %w", err)
 			}
 			defer os.Remove(challengeFile)

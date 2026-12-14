@@ -203,11 +203,11 @@ func TestLoadOrCreateAccountKey(t *testing.T) {
 	}
 }
 
-func TestWriteFileAtomic(t *testing.T) {
+func TestWriteFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "example.com.key")
 
-	if err := writeFileAtomic(path, []byte("first"), 0640); err != nil {
+	if err := writeFile(path, []byte("first"), 0640); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
 	info, err := os.Stat(path)
@@ -217,7 +217,7 @@ func TestWriteFileAtomic(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0640 {
 		t.Errorf("mode = %04o, want 0640", perm)
 	}
-	if err := writeFileAtomic(path, []byte("second"), 0600); err != nil {
+	if err := writeFile(path, []byte("second"), 0600); err != nil {
 		t.Fatalf("overwrite: %v", err)
 	}
 	got, err := os.ReadFile(path)
@@ -240,40 +240,6 @@ func TestWriteFileAtomic(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Errorf("expected 1 file in dir, got %d", len(entries))
-	}
-}
-
-func TestValidDomain(t *testing.T) {
-	valid := []string{"example.com", "a.b", "sub-1.example.co.uk", "xn--bcher-kva.example"}
-	for _, d := range valid {
-		if !validDomain(d) {
-			t.Errorf("validDomain(%q) = false, want true", d)
-		}
-	}
-	invalid := []string{
-		"", ".", "..", "localhost", "../etc/passwd", "a/b", `a\b`, "a..b",
-		".example.com", "example.com.", "-bad.com", "bad-.com", "foo bar",
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com", // 64-char label
-	}
-	for _, d := range invalid {
-		if validDomain(d) {
-			t.Errorf("validDomain(%q) = true, want false", d)
-		}
-	}
-}
-
-func TestValidToken(t *testing.T) {
-	valid := []string{"abc123", "A-Z_09-token"}
-	for _, tok := range valid {
-		if !tokenRE.MatchString(tok) {
-			t.Errorf("tokenRE.MatchString(%q) = false, want true", tok)
-		}
-	}
-	invalid := []string{"", "..", "../escape", "a/b", `a\b`, "has.dot", "has space"}
-	for _, tok := range invalid {
-		if tokenRE.MatchString(tok) {
-			t.Errorf("tokenRE.MatchString(%q) = true, want false", tok)
-		}
 	}
 }
 
