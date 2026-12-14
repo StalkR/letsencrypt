@@ -64,6 +64,7 @@ Install with Go:
 
 ```
 go install github.com/StalkR/letsencrypt@latest
+letsencrypt -acme_dir /var/lib/letsencrypt/acme -cert_dir /var/lib/letsencrypt/certs -domains example.com
 ```
 
 Or build from source:
