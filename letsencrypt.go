@@ -137,12 +137,12 @@ func loadOrCreateAccountKey(path string) (*ecdsa.PrivateKey, error) {
 	return accountKey, nil
 }
 
-// domainRE matches RFC 1035/1123 domain names (labels of 1-63 chars).
-var domainRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`)
+// domainRE sanity-checks domain names (1-253 chars, safe for file paths).
+var domainRE = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9.]{0,252}$`)
 
 // manage creates and updates certificates for a domain as needed.
 func (s *acmeSession) manage(ctx context.Context, domain string) error {
-	if len(domain) > 253 || !domainRE.MatchString(domain) {
+	if !domainRE.MatchString(domain) {
 		return fmt.Errorf("invalid domain %q", domain)
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
