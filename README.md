@@ -8,7 +8,7 @@
 [godoc-img]: https://pkg.go.dev/badge/github.com/StalkR/letsencrypt.svg
 
 A simple, minimalistic (only `golang.org/x/crypto`, no third-party dependencies)
-& reviewable (<300 lines) Let's Encrypt tool in Go.
+& reviewable Let's Encrypt tool in Go.
 
 Given:
 
