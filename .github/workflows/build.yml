@@ -30,4 +30,6 @@ jobs:
       - uses: dominikh/staticcheck-action@v1
         with:
           install-go: false
-      - run: make && make clean && GOARCH=arm64 make && make clean
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends debhelper fakeroot
+      - run: fakeroot debian/rules clean binary
+      - run: dpkg-architecture -a arm64 -c fakeroot debian/rules clean binary
