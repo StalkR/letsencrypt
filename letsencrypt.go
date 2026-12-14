@@ -273,8 +273,7 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 	return string(certPEM), string(certKeyPEM), nil
 }
 
-// authorize authorizes the client to issue certificates for this domain
-// by going through the http-01 challenge.
+// authorize the client to issue certificates for this domain using the http-01 challenge.
 func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.Order, error) {
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain))
 	if err != nil {
