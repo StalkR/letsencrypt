@@ -183,7 +183,7 @@ func obtainCert(ctx context.Context, domain string) (cert, key string, err error
 		certPEM = append(certPEM, b...)
 	}
 	if _, err := parseCertificates(certPEM); err != nil {
-		return "", "", fmt.Errorf("validate cert chain: %w", err)
+		return "", "", fmt.Errorf("parse cert chain: %w", err)
 	}
 
 	certKeyDER, err := x509.MarshalPKCS8PrivateKey(certKey)
