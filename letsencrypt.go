@@ -19,6 +19,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -28,9 +29,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -41,6 +45,7 @@ var (
 	certDir = flag.String("cert_dir", "", "Certificates and keys directory.")
 	acmeDir = flag.String("acme_dir", "", "ACME challenge directory.")
 	acmeURL = flag.String("acme_url", acme.LetsEncryptURL, "ACME directory URL.")
+	profile = flag.String("profile", "", "ACME certificate profile (optional, e.g. tlsserver, shortlived).")
 )
 
 const (
@@ -54,23 +59,40 @@ func main() {
 		flag.Usage()
 		os.Exit(1)
 	}
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	session := &acmeSession{}
 
 	failed := false
-	for _, domain := range strings.Split(*domains, ",") {
-		domain = strings.TrimSpace(domain)
-		if domain == "" {
-			continue
+	for _, domain := range parseDomains(*domains) {
+		if ctx.Err() != nil {
+			failed = true
+			break
 		}
 		if err := session.manage(ctx, domain); err != nil {
-			log.Print(err)
+			log.Printf("[-] %v: %v", domain, err)
 			failed = true
 		}
 	}
 	if failed {
 		os.Exit(1)
 	}
+}
+
+// parseDomains splits a comma-separated list into normalized, deduplicated, sorted domains.
+func parseDomains(raw string) []string {
+	seen := make(map[string]bool)
+	var result []string
+	for _, d := range strings.Split(raw, ",") {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d == "" || seen[d] {
+			continue
+		}
+		seen[d] = true
+		result = append(result, d)
+	}
+	slices.Sort(result)
+	return result
 }
 
 // acmeSession lazily initializes and reuses a single ACME client per run.
@@ -142,7 +164,7 @@ var domainRE = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9.]{0,252}$`)
 
 // manage creates and updates certificates for a domain as needed.
 func (s *acmeSession) manage(ctx context.Context, domain string) error {
-	if !domainRE.MatchString(domain) {
+	if strings.EqualFold(domain, "account") || !domainRE.MatchString(domain) {
 		return fmt.Errorf("invalid domain %q", domain)
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
@@ -150,9 +172,9 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			log.Printf("[+] %v: no cert, creating", domain)
-			return s.create(ctx, domain)
+			return s.issue(ctx, domain)
 		}
-		return fmt.Errorf("could not read cert for %v: %w", domain, err)
+		return fmt.Errorf("read cert: %w", err)
 	}
 	certs, err := parseCertificates(certPEM)
 	if err != nil {
@@ -160,22 +182,26 @@ func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	}
 	cert := findCert(certs, domain)
 	if cert == nil {
-		return fmt.Errorf("cert for %v not found in chain", domain)
+		return fmt.Errorf("cert not found in chain")
 	}
 	keyFile := filepath.Join(*certDir, domain+".key")
-	if _, err := os.Stat(keyFile); err != nil {
+	keyPEM, err := os.ReadFile(keyFile)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			log.Printf("[+] %v: no key, creating", domain)
-			return s.create(ctx, domain)
+			return s.issue(ctx, domain)
 		}
-		return fmt.Errorf("could not stat key for %v: %w", domain, err)
+		return fmt.Errorf("read key: %w", err)
+	}
+	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
+		return fmt.Errorf("cert/key pair: %w", err)
 	}
 	if !needsRenewal(cert) {
 		log.Printf("[*] %v: expires %v, nothing to do", domain, cert.NotAfter)
 		return nil
 	}
 	log.Printf("[+] %v: expires %v, updating", domain, cert.NotAfter)
-	return s.create(ctx, domain)
+	return s.issue(ctx, domain)
 }
 
 // writeFile writes data to path via a temporary file and rename.
@@ -238,18 +264,18 @@ func parseCertificates(certPEM []byte) ([]*x509.Certificate, error) {
 	return certificates, nil
 }
 
-// create obtains a certificate and saves it on disk with the key.
-func (s *acmeSession) create(ctx context.Context, domain string) error {
+// issue obtains a certificate and saves it on disk with the key.
+func (s *acmeSession) issue(ctx context.Context, domain string) error {
 	cert, key, err := s.obtainCert(ctx, domain)
 	if err != nil {
-		return fmt.Errorf("obtain cert for %v: %w", domain, err)
+		return fmt.Errorf("obtain cert: %w", err)
 	}
 	keyFile := filepath.Join(*certDir, domain+".key")
-	if err := writeFile(keyFile, []byte(key), 0640); err != nil {
+	if err := writeFile(keyFile, key, 0640); err != nil {
 		return err
 	}
 	certFile := filepath.Join(*certDir, domain+".crt")
-	if err := writeFile(certFile, []byte(cert), 0644); err != nil {
+	if err := writeFile(certFile, cert, 0644); err != nil {
 		return err
 	}
 	return nil
@@ -257,10 +283,10 @@ func (s *acmeSession) create(ctx context.Context, domain string) error {
 
 // obtainCert creates a key and obtains a signed certificate.
 // It returns the signed certificate with chain and the key, both PEM encoded.
-func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
+func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key []byte, err error) {
 	certKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
-		return "", "", fmt.Errorf("cert key: %w", err)
+		return nil, nil, fmt.Errorf("cert key: %w", err)
 	}
 
 	req := &x509.CertificateRequest{
@@ -269,23 +295,23 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, req, certKey)
 	if err != nil {
-		return "", "", fmt.Errorf("csr: %w", err)
+		return nil, nil, fmt.Errorf("csr: %w", err)
 	}
 
 	client, err := s.getClient(ctx)
 	if err != nil {
-		return "", "", err
+		return nil, nil, err
 	}
 
 	order, err := authorize(ctx, client, domain)
 	if err != nil {
-		return "", "", err
+		return nil, nil, err
 	}
 
 	const bundle = true
 	certDER, _, err := client.CreateCertFromOrder(ctx, order, csr, bundle)
 	if err != nil {
-		return "", "", fmt.Errorf("create cert from order: %w", err)
+		return nil, nil, fmt.Errorf("create cert from order: %w", err)
 	}
 
 	var certPEM []byte
@@ -294,16 +320,16 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 		certPEM = append(certPEM, b...)
 	}
 	if _, err := parseCertificates(certPEM); err != nil {
-		return "", "", fmt.Errorf("parse cert chain: %w", err)
+		return nil, nil, fmt.Errorf("parse cert chain: %w", err)
 	}
 
 	certKeyDER, err := x509.MarshalPKCS8PrivateKey(certKey)
 	if err != nil {
-		return "", "", fmt.Errorf("der: %w", err)
+		return nil, nil, fmt.Errorf("der: %w", err)
 	}
 	certKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: certKeyDER})
 
-	return string(certPEM), string(certKeyPEM), nil
+	return certPEM, certKeyPEM, nil
 }
 
 // tokenRE matches RFC 8555 §8.3 base64url challenge tokens.
@@ -311,7 +337,11 @@ var tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // authorize the client to issue certificates for this domain using the http-01 challenge.
 func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.Order, error) {
-	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain))
+	var opts []acme.OrderOption
+	if *profile != "" {
+		opts = append(opts, acme.WithOrderIssuanceProfile(acme.ProfileName(*profile)))
+	}
+	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domain), opts...)
 	if err != nil {
 		return nil, fmt.Errorf("authorize order: %w", err)
 	}
@@ -327,8 +357,11 @@ func authorize(ctx context.Context, client *acme.Client, domain string) (*acme.O
 		if err != nil {
 			return nil, fmt.Errorf("get authorization: %w", err)
 		}
-		if authorization.Status != acme.StatusPending {
+		if authorization.Status == acme.StatusValid {
 			continue
+		}
+		if authorization.Status != acme.StatusPending {
+			return nil, fmt.Errorf("authorization %v: unexpected status %v", authzURL, authorization.Status)
 		}
 
 		var challenge *acme.Challenge
