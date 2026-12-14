@@ -160,6 +160,7 @@ var domainRE = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9.]{0,252}$`)
 
 // manage creates and updates certificates for a domain as needed.
 func (s *acmeSession) manage(ctx context.Context, domain string) error {
+	// Reject "account" because it is reserved for account.key in certDir.
 	if strings.EqualFold(domain, "account") || !domainRE.MatchString(domain) {
 		return fmt.Errorf("invalid domain %q", domain)
 	}
