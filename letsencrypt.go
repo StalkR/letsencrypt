@@ -9,13 +9,14 @@ Given:
 It handles everything from creation to update before it expires.
 Call it with cron regularly (e.g. daily) and you are all set.
 
-A temporary account key is created as needed and not saved.
+An account key is stored as account.key in the certificates directory (created if missing).
 */
 package main
 
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -71,7 +72,7 @@ func main() {
 	}
 }
 
-// acmeSession lazily creates and reuses a single temporary ACME client per run.
+// acmeSession lazily initializes and reuses a single ACME client per run.
 type acmeSession struct {
 	client *acme.Client
 }
@@ -80,9 +81,9 @@ func (s *acmeSession) getClient(ctx context.Context) (*acme.Client, error) {
 	if s.client != nil {
 		return s.client, nil
 	}
-	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	accountKey, err := loadOrCreateAccountKey(filepath.Join(*certDir, "account.key"))
 	if err != nil {
-		return nil, fmt.Errorf("account key: %w", err)
+		return nil, err
 	}
 	client := &acme.Client{
 		Key:          accountKey,
@@ -90,11 +91,54 @@ func (s *acmeSession) getClient(ctx context.Context) (*acme.Client, error) {
 		UserAgent:    userAgent,
 		HTTPClient:   &http.Client{Timeout: httpTimeout},
 	}
-	if _, err := client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil {
+	if _, err := client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
 		return nil, fmt.Errorf("register: %w", err)
 	}
 	s.client = client
 	return client, nil
+}
+
+// loadOrCreateAccountKey loads the ACME account key from path, or creates and
+// saves a new P-384 key there if it does not exist.
+func loadOrCreateAccountKey(path string) (crypto.Signer, error) {
+	keyPEM, err := os.ReadFile(path)
+	if err == nil {
+		block, _ := pem.Decode(keyPEM)
+		if block == nil {
+			return nil, fmt.Errorf("failed to parse account key PEM")
+		}
+		if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+			signer, ok := key.(crypto.Signer)
+			if !ok {
+				return nil, fmt.Errorf("account key is not a signer")
+			}
+			return signer, nil
+		}
+		if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+		if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+		return nil, fmt.Errorf("failed to parse account key")
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read account key: %w", err)
+	}
+	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate account key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(accountKey)
+	if err != nil {
+		return nil, fmt.Errorf("marshal account key: %w", err)
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if err := os.WriteFile(path, keyPEM, 0600); err != nil {
+		return nil, fmt.Errorf("write account key: %w", err)
+	}
+	log.Printf("[+] created account key %v", path)
+	return accountKey, nil
 }
 
 // manage creates and updates certificates for a domain as needed.
@@ -189,7 +233,6 @@ func (s *acmeSession) create(ctx context.Context, domain string) error {
 
 // obtainCert creates a key and obtains a signed certificate.
 // It returns the signed certificate with chain and the key, both PEM encoded.
-// A temporary account key is created as needed and not saved.
 func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
 	certKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {

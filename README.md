@@ -21,11 +21,12 @@ It handles creation or update before certs expire.
 Call it with cron regularly (e.g. daily), reload your daemons regularly to pick
 up new certs, and you are all set.
 
-A temporary account key is created as needed and not saved.
+An account key is stored as `account.key` in the certificates directory
+(created automatically if it doesn't exist).
 
 ## Cryptography
 
-Both the TLS key and temporary account key are created using P-384.
+Both the TLS key and account key are created using P-384.
 
 ## Debian package
 

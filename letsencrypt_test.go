@@ -8,6 +8,8 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -164,5 +166,39 @@ func TestNeedsRenewal(t *testing.T) {
 				t.Errorf("needsRenewal() = %v, want %v", got, tc.wantRenew)
 			}
 		})
+	}
+}
+
+func TestLoadOrCreateAccountKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "account.key")
+
+	k1, err := loadOrCreateAccountKey(path)
+	if err != nil {
+		t.Fatalf("create account key: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat account key: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Errorf("account key mode = %04o, want 0600", perm)
+	}
+
+	k2, err := loadOrCreateAccountKey(path)
+	if err != nil {
+		t.Fatalf("reload account key: %v", err)
+	}
+	ec1, ok1 := k1.(*ecdsa.PrivateKey)
+	ec2, ok2 := k2.(*ecdsa.PrivateKey)
+	if !ok1 || !ok2 || !ec1.Equal(ec2) {
+		t.Fatalf("reloaded account key does not match created key")
+	}
+
+	badPath := filepath.Join(t.TempDir(), "bad.key")
+	if err := os.WriteFile(badPath, []byte("not pem"), 0600); err != nil {
+		t.Fatalf("write bad key: %v", err)
+	}
+	if _, err := loadOrCreateAccountKey(badPath); err == nil {
+		t.Fatalf("expected error on invalid PEM key")
 	}
 }
