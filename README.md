@@ -47,7 +47,7 @@ sudo dpkg -i letsencrypt_*.deb
 - it runs daily via `/etc/cron.d/letsencrypt` at midnight with 1h jitter
   - configure your daemons to reload regularly to pick up new certs automatically
 - it renews certs when at most 1/3 of their lifetime remains (e.g. 30 days for 90-day certs)
-- logs available in `/var/log/letsencrypt.log`, rotated every month into `/var/log/letsencrypt.log.1`
+- logs available in `/var/log/letsencrypt/letsencrypt.log`, rotated every month into `/var/log/letsencrypt/letsencrypt.log.1`
 
 ### Cross-compilation
 

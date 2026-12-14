@@ -7,10 +7,11 @@ Build-Depends:
   golang-go
 Standards-Version: 4.7.2
 Homepage: https://github.com/StalkR/letsencrypt
+Rules-Requires-Root: no
 
 Package: letsencrypt
 Architecture: any
-Depends: ${misc:Depends}, bash, ca-certificates, cron | cron-daemon, util-linux
+Depends: ${misc:Depends}, adduser, bash, ca-certificates, cron | cron-daemon, util-linux
 Description: Let's Encrypt TLS certificates creation and renewal
  Minimalistic ACME v2 client in Go for creating and renewing Let's Encrypt
  TLS certificates via HTTP-01 challenges.

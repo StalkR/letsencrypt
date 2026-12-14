@@ -6,6 +6,13 @@ ACME_DIR="/var/lib/letsencrypt/acme"
 # Configure daemons to load from there
 CERT_DIR="/var/lib/letsencrypt/certs"
 
+# Optional ACME directory URL (defaults to Let's Encrypt production)
+# For testing: https://acme-staging-v02.api.letsencrypt.org/directory
+#ACME_URL=""
+
+# Optional ACME certificate profile (e.g. tlsserver, shortlived)
+#PROFILE=""
+
 # Add domains to /etc/letsencrypt/domains
 # Pass list as a comma-separated string
 DOMAINS=''

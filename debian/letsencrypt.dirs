@@ -1,3 +1,4 @@
 etc/letsencrypt
 var/lib/letsencrypt/acme
 var/lib/letsencrypt/certs
+var/log/letsencrypt
