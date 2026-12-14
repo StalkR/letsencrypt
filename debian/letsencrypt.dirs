@@ -1,4 +1,3 @@
 etc/letsencrypt
 var/lib/letsencrypt/acme
 var/lib/letsencrypt/certs
-etc/ssl/letsencrypt
