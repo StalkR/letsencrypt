@@ -20,6 +20,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -234,6 +235,7 @@ func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key 
 	}
 
 	req := &x509.CertificateRequest{
+		Subject:  pkix.Name{CommonName: domain},
 		DNSNames: []string{domain},
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, req, certKey)
