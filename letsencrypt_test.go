@@ -100,3 +100,69 @@ func TestParseCertificates(t *testing.T) {
 		})
 	}
 }
+
+func TestFindCert(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	ca, err := parseCertificates(makeTestCertPEM(t, "Test CA", []string{"example.com"}, true, now, now.Add(365*24*time.Hour)))
+	if err != nil {
+		t.Fatalf("parse ca: %v", err)
+	}
+	leafWithCN, err := parseCertificates(makeTestCertPEM(t, "example.com", []string{"example.com"}, false, now, now.Add(90*24*time.Hour)))
+	if err != nil {
+		t.Fatalf("parse leafWithCN: %v", err)
+	}
+	leafNoCN, err := parseCertificates(makeTestCertPEM(t, "", []string{"nocn.example.com"}, false, now, now.Add(45*24*time.Hour)))
+	if err != nil {
+		t.Fatalf("parse leafNoCN: %v", err)
+	}
+
+	chain := []*x509.Certificate{ca[0], leafWithCN[0], leafNoCN[0]}
+
+	if got := findCert(chain, "example.com"); got != leafWithCN[0] {
+		t.Errorf("findCert(example.com) = %v, want leafWithCN (not CA)", got)
+	}
+	if got := findCert(chain, "EXAMPLE.COM"); got != leafWithCN[0] {
+		t.Errorf("findCert(EXAMPLE.COM) = %v, want case-insensitive match", got)
+	}
+	if got := findCert(chain, "nocn.example.com"); got != leafNoCN[0] {
+		t.Errorf("findCert(nocn.example.com) = %v, want CN-less leaf match", got)
+	}
+	if got := findCert(chain, "other.example.com"); got != nil {
+		t.Errorf("findCert(other.example.com) = %v, want nil", got)
+	}
+}
+
+func TestNeedsRenewal(t *testing.T) {
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+
+	tests := []struct {
+		name      string
+		lifetime  time.Duration
+		elapsed   time.Duration
+		wantRenew bool
+	}{
+		{"90d fresh", 90 * day, 59 * day, false},
+		{"90d at 1/3 remaining", 90 * day, 60 * day, true},
+		{"64d fresh", 64 * day, 40 * day, false},
+		{"64d due", 64 * day, 43 * day, true},
+		{"45d fresh", 45 * day, 29 * day, false},
+		{"45d due", 45 * day, 30 * day, true},
+		{"6d shortlived fresh", 6 * day, 3 * day, false},
+		{"6d shortlived due", 6 * day, 4 * day, true},
+		{"already expired", 90 * day, 95 * day, true},
+		{"zero lifetime", 0, 0, true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cert := &x509.Certificate{
+				NotBefore: base,
+				NotAfter:  base.Add(tc.lifetime),
+			}
+			if got := needsRenewal(cert, base.Add(tc.elapsed)); got != tc.wantRenew {
+				t.Errorf("needsRenewal() = %v, want %v", got, tc.wantRenew)
+			}
+		})
+	}
+}

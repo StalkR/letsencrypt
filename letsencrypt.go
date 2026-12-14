@@ -20,12 +20,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,9 +42,9 @@ var (
 )
 
 const (
-	// updateBefore is the delay to update certificates before expiration.
-	updateBefore = 30 * 24 * time.Hour // 30 days
-	userAgent    = "github.com/StalkR/letsencrypt"
+	httpTimeout   = 30 * time.Second
+	domainTimeout = 5 * time.Minute
+	userAgent     = "github.com/StalkR/letsencrypt"
 )
 
 func main() {
@@ -54,22 +54,57 @@ func main() {
 		os.Exit(1)
 	}
 	ctx := context.Background()
+	session := &acmeSession{}
 
+	failed := false
 	for _, domain := range strings.Split(*domains, ",") {
-		if err := manage(ctx, domain); err != nil {
+		domainCtx, cancel := context.WithTimeout(ctx, domainTimeout)
+		err := session.manage(domainCtx, domain)
+		cancel()
+		if err != nil {
 			log.Print(err)
+			failed = true
 		}
+	}
+	if failed {
+		os.Exit(1)
 	}
 }
 
+// acmeSession lazily creates and reuses a single temporary ACME client per run.
+type acmeSession struct {
+	client *acme.Client
+}
+
+func (s *acmeSession) getClient(ctx context.Context) (*acme.Client, error) {
+	if s.client != nil {
+		return s.client, nil
+	}
+	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("account key: %w", err)
+	}
+	client := &acme.Client{
+		Key:          accountKey,
+		DirectoryURL: *acmeURL,
+		UserAgent:    userAgent,
+		HTTPClient:   &http.Client{Timeout: httpTimeout},
+	}
+	if _, err := client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil {
+		return nil, fmt.Errorf("register: %w", err)
+	}
+	s.client = client
+	return client, nil
+}
+
 // manage creates and updates certificates for a domain as needed.
-func manage(ctx context.Context, domain string) error {
+func (s *acmeSession) manage(ctx context.Context, domain string) error {
 	certFile := filepath.Join(*certDir, domain+".crt")
 	certPEM, err := os.ReadFile(certFile)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			log.Printf("[+] %v: no cert, creating", domain)
-			return create(ctx, domain)
+			return s.create(ctx, domain)
 		}
 		return fmt.Errorf("could not read cert for %v: %w", domain, err)
 	}
@@ -77,21 +112,37 @@ func manage(ctx context.Context, domain string) error {
 	if err != nil {
 		return err
 	}
-	var cert *x509.Certificate
-	for _, e := range certs {
-		if e.Subject.CommonName == domain {
-			cert = e
-		}
-	}
+	cert := findCert(certs, domain)
 	if cert == nil {
 		return fmt.Errorf("cert for %v not found in chain", domain)
 	}
-	if time.Now().Add(updateBefore).Before(cert.NotAfter) {
+	if !needsRenewal(cert, time.Now()) {
 		log.Printf("[*] %v: expires %v, nothing to do", domain, cert.NotAfter)
 		return nil
 	}
 	log.Printf("[+] %v: expires %v, updating", domain, cert.NotAfter)
-	return create(ctx, domain)
+	return s.create(ctx, domain)
+}
+
+// findCert returns the leaf certificate in certs matching domain.
+func findCert(certs []*x509.Certificate, domain string) *x509.Certificate {
+	for _, c := range certs {
+		if !c.IsCA && c.VerifyHostname(domain) == nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// needsRenewal reports whether cert should be renewed at now.
+// Certificates are renewed when at most 1/3 of their lifetime remains
+// (e.g. 30 days for 90-day certs, ~21 days for 64-day, 15 days for 45-day).
+func needsRenewal(cert *x509.Certificate, now time.Time) bool {
+	lifetime := cert.NotAfter.Sub(cert.NotBefore)
+	if lifetime <= 0 {
+		return true
+	}
+	return cert.NotAfter.Sub(now) <= lifetime/3
 }
 
 // parseCertificates parses PEM certificates.
@@ -120,8 +171,8 @@ func parseCertificates(certPEM []byte) ([]*x509.Certificate, error) {
 }
 
 // create obtains a certificate and saves it on disk with the key.
-func create(ctx context.Context, domain string) error {
-	cert, key, err := obtainCert(ctx, domain)
+func (s *acmeSession) create(ctx context.Context, domain string) error {
+	cert, key, err := s.obtainCert(ctx, domain)
 	if err != nil {
 		return fmt.Errorf("obtain cert for %v: %w", domain, err)
 	}
@@ -138,32 +189,24 @@ func create(ctx context.Context, domain string) error {
 
 // obtainCert creates a key and obtains a signed certificate.
 // It returns the signed certificate with chain and the key, both PEM encoded.
-// A temporary account key is created and not saved.
-func obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
+// A temporary account key is created as needed and not saved.
+func (s *acmeSession) obtainCert(ctx context.Context, domain string) (cert, key string, err error) {
 	certKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return "", "", fmt.Errorf("cert key: %w", err)
 	}
 
 	req := &x509.CertificateRequest{
-		Subject: pkix.Name{CommonName: domain},
+		DNSNames: []string{domain},
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, req, certKey)
 	if err != nil {
 		return "", "", fmt.Errorf("csr: %w", err)
 	}
 
-	accountKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	client, err := s.getClient(ctx)
 	if err != nil {
-		return "", "", fmt.Errorf("account key: %w", err)
-	}
-	client := &acme.Client{
-		Key:          accountKey,
-		DirectoryURL: *acmeURL,
-		UserAgent:    userAgent,
-	}
-	if _, err = client.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil {
-		return "", "", fmt.Errorf("register: %w", err)
+		return "", "", err
 	}
 
 	order, err := authorize(ctx, client, domain)
