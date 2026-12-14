@@ -10,5 +10,7 @@ Homepage: https://github.com/StalkR/letsencrypt
 
 Package: letsencrypt
 Architecture: any
-Depends: ${misc:Depends}, bash, cron | cron-daemon, util-linux
-Description: Let's Encrypt TLS certificates creation and renewal.
+Depends: ${misc:Depends}, bash, ca-certificates, cron | cron-daemon, util-linux
+Description: Let's Encrypt TLS certificates creation and renewal
+ Minimalistic ACME v2 client in Go for creating and renewing Let's Encrypt
+ TLS certificates via HTTP-01 challenges.
